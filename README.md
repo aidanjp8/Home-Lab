@@ -1,6 +1,8 @@
 # Home Lab
 
-I run a 35-billion-parameter mixture-of-experts language model at a median of 28 tokens per second on a 16 GB consumer GPU, with part of the model in system RAM. Two Proxmox hosts serve everyday self-hosted applications.
+Two Proxmox servers, a Raspberry Pi and a separate AI machine that I built and run at home. The servers host the apps I use every day in about 10 Linux containers, with redundant DNS, private remote access, monitoring and scheduled backups. The AI machine runs a 35-billion-parameter language model at a median of 28 tokens per second on a 16 GB consumer GPU, with part of the model in system RAM.
+
+**Contents:** [Architecture](#architecture) · [Servers](#servers) · [Services](#services) · [Security](#security) · [Self-hosted language models](#self-hosted-language-models) · [Design decisions](#design-decisions) · [Automation](#automation) · [Operations guide](docs/operations.md)
 
 ## Architecture
 
@@ -8,13 +10,17 @@ I run a 35-billion-parameter mixture-of-experts language model at a median of 28
 flowchart LR
     clients["Laptops and phones"]
     subgraph lab["Home lab"]
-        services["Services<br/>2 Proxmox VE hosts<br/>LXC and Docker"]
-        dns["DNS<br/>Pi-hole"]
-        gpu["Inference<br/>2 GPUs, llama.cpp"]
+        host1["Proxmox host 1<br/>Media, dashboard, monitoring"]
+        host2["Proxmox host 2<br/>Budgeting, AI chat, second DNS"]
+        pi["Raspberry Pi 5<br/>Main DNS"]
+        gpu["AI machine<br/>2 GPUs, llama.cpp"]
+        drive[("External backup drive")]
     end
-    clients -- "LAN or mesh VPN" --> services
-    clients --> dns
-    services --> gpu
+    clients -- "LAN or mesh VPN" --> host1
+    clients -- "LAN or mesh VPN" --> host2
+    clients -- "DNS" --> pi
+    host2 -- "Open WebUI" --> gpu
+    host1 -- "Scheduled backups" --> drive
 ```
 
 | Layer | Technology | Role |
@@ -27,20 +33,46 @@ flowchart LR
 
 Addresses and hostnames are left out on purpose.
 
+## Servers
+
+| Machine | Role | What runs on it |
+|---|---|---|
+| Proxmox host 1 (Dell OptiPlex 7050) | Main application server | Media library, media automation, requests, dashboard and uptime monitoring |
+| Proxmox host 2 | Second application server | Budgeting, AI chat and the second Pi-hole |
+| Raspberry Pi 5 | Main DNS server | Pi-hole |
+| AI machine | Inference | Two language models, one per GPU ([details](#self-hosted-language-models)) |
+
+**Virtualization.** Both hosts run Proxmox VE 9. Most apps get their own LXC container, so I can restart, snapshot or restore one without touching the rest.
+
+**Two ways to run an app.** Jellyfin, Navidrome, Actual Budget and Pi-hole run directly in their containers as systemd services. The others run in Docker inside an LXC container, which makes updates a matter of pulling a new image.
+
+**Storage.** Container disks sit on LVM-thin volumes, which use space only as data is written and support snapshots.
+
+**Networking.** Containers join the home network through a Linux bridge on each host, so each has its own address. For remote access, Tailscale runs inside the containers that need it and can forward HTTPS straight to the app.
+
+**Backups.** Proxmox backs up containers with `vzdump` while they keep running.
+
+| Host | Schedule | Stored on |
+|---|---|---|
+| Host 1 | Weekly, keeping four copies. Nightly for data that changes daily | Separate external drive |
+| Host 2 | Nightly for the budget and AI chat, keeping three to seven copies | The host's own SSD |
+
+Host 2's backups protect against a bad update or a mistake, but not against losing that drive. Moving them to a Proxmox Backup Server is the planned fix. The second Pi-hole has no scheduled backup, and media files aren't backed up by these jobs.
+
 ## Services
 
-| Service | Purpose |
-|---|---|
-| Jellyfin | Movies and shows |
-| Navidrome | Music |
-| Kavita | Books and manga |
-| Seerr | Media requests |
-| Arr stack (Sonarr, Radarr and related apps) | Media automation |
-| Actual Budget | Personal budgeting |
-| Open WebUI | Chat interface for the local language models |
-| Homarr | Dashboard |
-| Uptime Kuma | Uptime monitoring |
-| Pi-hole (two instances) | DNS and network-wide ad blocking |
+| Service | Purpose | Host | Runs in |
+|---|---|---|---|
+| Jellyfin | Movies and shows | 1 | LXC |
+| Navidrome | Music | 1 | LXC |
+| Kavita | Books and manga | 1 | Docker in LXC |
+| Seerr | Media requests | 1 | Docker in LXC |
+| Arr stack (Sonarr, Radarr and related apps) | Media automation | 1 | Docker in LXC |
+| Homarr | Dashboard | 1 and 2 | Docker in LXC |
+| Uptime Kuma | Uptime monitoring | 1 | Docker in LXC |
+| Actual Budget | Personal budgeting | 2 | LXC |
+| Open WebUI | Chat interface for the local language models | 2 | Docker in LXC |
+| Pi-hole | DNS and network-wide ad blocking | Raspberry Pi and 2 | Raspberry Pi OS, LXC |
 
 ## Security
 
