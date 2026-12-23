@@ -25,7 +25,28 @@ flowchart LR
 | Remote access | Tailscale (WireGuard) | Encrypted access from outside the network |
 | Inference | llama.cpp, Vulkan | Language models on local GPUs, supervised by systemd |
 
-Addresses, hostnames and a full service list are left out on purpose.
+Addresses and hostnames are left out on purpose.
+
+## Services
+
+| Service | Purpose |
+|---|---|
+| Jellyfin | Movies and shows |
+| Navidrome | Music |
+| Kavita | Books and manga |
+| Seerr | Media requests |
+| Arr stack (Sonarr, Radarr and related apps) | Media automation |
+| Actual Budget | Personal budgeting |
+| Open WebUI | Chat interface for the local language models |
+| Homarr | Dashboard |
+| Uptime Kuma | Uptime monitoring |
+| Pi-hole (two instances) | DNS and network-wide ad blocking |
+
+## Security
+
+- Remote access goes through Tailscale. Services opened to it are reachable only from enrolled devices.
+- The Proxmox hosts accept SSH keys only.
+- Script settings live in a `.env` file that Git ignores.
 
 ## Self-hosted language models
 
@@ -91,7 +112,7 @@ In a one-off test, splitting the main model across both cards gave about 17 toke
 
 **Containers over virtual machines.** LXC containers share the host's kernel, so they use less memory than VMs and start faster. The cost is weaker isolation, which I accept for trusted Linux services. A workload that needs its own kernel would get a VM.
 
-**DNS on its own machine.** The main resolver runs on a low-power board, so rebooting a hypervisor doesn't take name resolution down.
+**DNS on its own machine.** The main resolver runs on a low-power board, so rebooting a hypervisor doesn't take name resolution down. A second Pi-hole runs on a Proxmox host.
 
 **Mesh VPN for remote access.** Publishing a service exposes any bug in it to the whole internet. With a WireGuard mesh, a device outside the network must be enrolled before it can connect. The cost is a dependency on the provider's coordination service.
 
@@ -113,6 +134,8 @@ Five Bash scripts share one [library](shared/lib.sh) for logging, log rotation, 
 - Old backups are pruned only after a new one succeeds.
 - Snapshots protect the guests; they don't roll back the host.
 - `--dry-run` logs the main commands instead of running them. It still writes a log and sends the report.
+
+Suggested schedules, the backup plan and a troubleshooting runbook are in [Operations](docs/operations.md).
 
 The scripts run as root. Two target Unraid, which isn't part of the architecture above. I have tested the current versions only against stubbed system commands, not on a live host. Start with a dry run on a Proxmox host:
 
